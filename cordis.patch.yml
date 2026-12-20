@@ -1,0 +1,7 @@
+- insert:
+    - id: dsh-toxic-editor
+      name: '@local/dsh-toxic-editor'
+      config:
+        enabled: true
+        logDir: 'E:\快点阅读\知识库\14_学习大脑'
+        failBelow: 75

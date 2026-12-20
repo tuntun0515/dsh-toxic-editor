@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Toxic editor (self-review)",
+    "description": "A sharp-tongued self editor: a standing rule plus the toxic_review tool that scores your own settings, dungeons, ideas or copy, roasts the soft spots, and demands concrete fixes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

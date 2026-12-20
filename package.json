@@ -1,0 +1,28 @@
+{
+  "name": "@local/dsh-toxic-editor",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Sharp-tongued self editor: a rule section plus a toxic_review tool that scores and roasts your own settings/outlines/copy, then demands concrete fixes.",
+  "icon": "./icon.svg",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
