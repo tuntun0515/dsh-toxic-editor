@@ -1,5 +1,5 @@
 /**
- * dsh-toxic-editor — sharp-tongued self editor, v0.1.
+ * dsh-toxic-editor — sharp-tongued self editor, v0.5.
  *
  * 1. Tool `toxic_review`: deterministic harsh review of a creative artifact
  *    (setting / dungeon / idea / copy / prose excerpt). Returns a score,
@@ -35,6 +35,65 @@ function countRepeated(text, word) {
   return n;
 }
 
+/**
+ * Human-trace heuristic. This is NOT an AI detector and NOT a promise that a
+ * platform will accept the text. It only reports concrete signals that readers
+ * can see: specificity, sentence variety, action/object density, cliché load.
+ */
+export function humanTrace(rawText) {
+  const t = String(rawText || '');
+  const chars = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+  const sentences = t.split(/[。！？!?；;\n]+/).map(s => s.trim()).filter(Boolean);
+  const lens = sentences.map(s => (s.match(/[\u4e00-\u9fff]/g) || []).length).filter(n => n > 0);
+  const avg = lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length : 0;
+  const shortRatio = lens.length ? lens.filter(n => n <= 12).length / lens.length : 0;
+  const longRatio = lens.length ? lens.filter(n => n > 40).length / lens.length : 0;
+  const digits = (t.match(/\d+/g) || []).length;
+  const measures = (t.match(/[一二三四五六七八九十百千万两几半]+(?:步|米|秒|分钟|天|夜|年|月|日|次|回|张|枚|根|条|块|寸|尺|斤|两|页|行|盏|声|下|拍)/g) || []).length;
+  const actionWords = ['拿','放','推','拉','走','站','坐','翻','按','擦','抹','挂','掀','拧','踩','退','停','转','递','收','捏','摸','看','听','闻','数','点','敲','写','盖','抽','塞','压','扶','提','拖','扔','捡','洗','关','开','锁','解','系','绕'];
+  const actions = actionWords.reduce((n, w) => n + countRepeated(t, w), 0);
+  const dialogueMarks = (t.match(/[“”"]/g) || []).length;
+  const clicheHits = CLICHES.filter(w => t.includes(w));
+  const abstractHits = ABSTRACT.filter(w => t.includes(w));
+  const repeatedStarts = (() => {
+    const starts = sentences.map(s => s.slice(0, 2)).filter(s => s.length >= 2);
+    const counts = {};
+    for (const s of starts) counts[s] = (counts[s] || 0) + 1;
+    return Object.entries(counts).filter(([, n]) => n >= 3);
+  })();
+
+  let score = 45;
+  score += Math.min(25, (digits + measures) * 2);
+  score += Math.min(15, actions * 1.2);
+  score += Math.min(12, shortRatio * 18);
+  score += sentences.length >= 5 ? 3 : 0;
+  score -= clicheHits.length * 4;
+  score -= abstractHits.length * 5;
+  score -= Math.round(longRatio * 18);
+  score -= repeatedStarts.length * 4;
+  score = Math.max(0, Math.min(90, Math.round(score)));
+
+  const flags = [];
+  if (chars < 80) flags.push('太短：看不出人工痕迹，先写到 300 字以上再测。');
+  if (digits + measures < 3) flags.push('缺具体刻度：数字/量词/时间/距离太少，读着像概括。');
+  if (actions < 6) flags.push('缺动作：手、脚、物件上的动作太少，像在说明而不是在发生。');
+  if (shortRatio < 0.15) flags.push('句子太齐：几乎没有短句，节奏平。');
+  if (longRatio > 0.2) flags.push('长句偏多：超过 40 字的句子占两成以上。');
+  if (clicheHits.length) flags.push(`套话：${clicheHits.join('、')}——换成动作/物件/声音。`);
+  if (abstractHits.length) flags.push(`抽象感受：${abstractHits.join('、')}——删结论，写看到/听到/摸到的三样。`);
+  if (repeatedStarts.length) flags.push(`句头重复：${repeatedStarts.map(([s, n]) => `“${s}”×${n}`).join('、')}。`);
+  if (dialogueMarks === 0) flags.push('没有直接引语：整段像转述；至少给一处“他说/她说”。');
+
+  const lines = [
+    `【人工痕迹自检】字数约 ${chars}｜句数 ${sentences.length}｜平均句长 ${avg.toFixed(1)}`,
+    `参考分：${score}/100（不是 AI 检测器，不保证平台过检；只看具体动作/刻度/句子变化/套话）`,
+    flags.length ? '【可改】' : '【可改】没抓到明显项；仍要自问：把主角换成路人甲，这段还成立吗？',
+    ...flags.map((f, i) => `${i + 1}. ${f}`),
+    '【注意】这只是写作质量检查，不是“反检测”工具；不要用它洗稿或骗平台。',
+  ];
+  return { score, chars, flags, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -49,6 +108,7 @@ export function apply(ctx, rawConfig = {}) {
     const isRules = kindName.indexOf('副本') >= 0 || kindName.indexOf('规则') >= 0;
     const issues = [];
     const add = (level, tag, msg, fix) => issues.push({ level, tag, msg, fix });
+    const ruleChecks = [];
 
     // 0) too short / too long
     const chars = (t.match(/[\u4e00-\u9fff]/g) || []).length;
@@ -81,6 +141,13 @@ export function apply(ctx, rawConfig = {}) {
       if (ruleLines < 4) add('高', '规矩不够', `只数出 ${ruleLines} 条像样的禁令/守则——规则怪谈没规矩，那叫怪谈吗？`, '5–7 条守则：至少 1 条陷阱、1 条多余条、1 条逼你二选一的死条。');
       if (!/(陷阱|矛盾|反例|两难|留一半|真话|谎言|其实)/.test(t)) add('高', '没有陷阱', '规矩一条条都老老实实——那不叫规则怪谈，叫学生守则。', '加一条“反着读才活”的陷阱 + 一条毫无用处专门耗你注意力的多余条。');
       if (!/(通关|失败|惩罚|结局|活下来|会死|下场)/.test(t)) add('中', '没有输赢', '没写通关/失败/惩罚——玩家不知道为什么要守规矩。', '三条结局：通关、失败、隐藏结局，各自代价写明白。');
+      ruleChecks.push(
+        `${/(代价|扣分|扣\s*0\.5|丢袋|后果|惩罚|执行者|谁扣|谁点|失去|忘|永忘)/.test(t) ? '✓' : '✗'} 规则代价/执行者`,
+        `${/(版本|两版|A版|B版|假条|错误文件|烟雾弹|矛盾|反差|说法不一|涂改)/.test(t) ? '✓' : '✗'} A/B烟雾弹/信息差`,
+        `${/(危机|危险|追查|线索|真相|疑点|伏笔|回收)/.test(t) ? '✓' : '✗'} 危机线→悬疑线`,
+        `${!/(血肉横飞|人皮|开膛|剥皮|内脏|满屋血)/.test(t) ? '✓' : '✗'} 微惊悚不靠血浆`,
+        `${/(目标|想要|救|保|怕|弱点|选择|代价|成长|弧线|永忘)/.test(t) ? '✓' : '✗'} 人物目标/弧线`,
+      );
     }
     // 6) clichés
     const hitC = [];
@@ -125,7 +192,11 @@ export function apply(ctx, rawConfig = {}) {
       lines.push('【必须改】');
       issues.forEach((it, i) => lines.push(`${i + 1}. ${it.fix}`));
     }
-    return { score, chars, issues, message: lines.join('\n') };
+    if (isRules) {
+      lines.push('【规则怪谈专项五问】（提示，不替代原文判断）');
+      ruleChecks.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
+    }
+    return { score, chars, issues, message: lines.join('\n'), ruleChecks };
   }
 
   const tool = {
@@ -159,6 +230,90 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(tool);
 
+  const humanTool = {
+    name: 'human_trace_check',
+    description: '人工痕迹自检（不是 AI 检测器，不保证平台过检）：看具体数字/量词、动作密度、句子长短变化、套话/抽象感受、句头重复、直接引语；给参考分和可改项。用于写完正文/练习后自查，不用于洗稿或骗检测。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '要自查的正文/片段全文' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { message: { type: 'string' }, score: { type: 'number' } },
+        required: ['message', 'score'],
+      },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const r = humanTrace(args.text);
+      log({ ev: 'human_trace', title: args.title || '', score: r.score, chars: r.chars, flags: r.flags });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(humanTool);
+
+  const editorTool = {
+    name: 'editor_review',
+    description: '编辑门自检（基于真实编辑审稿/直播的共同信号）：五秒门（书名/简介/第一屏）、三问（给了什么/想什么/接下来做什么）、专业/错字/分类、连续性、类型承诺，再加毒舌与人工痕迹参考分；规则怪谈类另给“规则代价/执行者、A/B烟雾弹、危机线→悬疑线、微惊悚不靠血浆、人物目标/弧线”五问。不是平台官方标准，不保证过稿。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '正文/开头/投稿片段' },
+        title: { type: 'string', description: '书名/标题（可选）' },
+        intro: { type: 'string', description: '简介（可选）' },
+        kind: { type: 'string', description: '类型（可选，如规则怪谈/正文节选/设定）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const title = String(args?.title || '');
+      const intro = String(args?.intro || '');
+      const kind = String(args?.kind || '正文节选');
+      const base = review(text, kind, title);
+      const ht = humanTrace(text);
+      const flags = [];
+      const add = (msg) => flags.push(msg);
+      if (/正文两万字|第一集|最狂|黑白大美女|规则怪谈：/.test(title)) add('标题像广告/梗：书名别写“正文两万字/第一集/最狂”；编辑第一眼会扣分。');
+      if (intro && intro.length > 180) add(`简介 ${intro.length} 字，太长；压到 80–120 字，先给谁/要什么/被什么拦。`);
+      const hasId = /(我|他|她|主角|售票员|医生|学生|夜班|守夜|玩家)/.test(text);
+      const hasWant = /(要|想|救|查|回|找|逃|活|赢|钱|妹妹|母亲|妈妈|报仇|保住)/.test(text);
+      const hasNext = /(走|去|拿|翻|按|写|跑|进|退|开|关|递|藏|退|停)/.test(text);
+      if (!hasId) add('三问缺“他给了什么”：第一屏看不出身份/处境。');
+      if (!hasWant) add('三问缺“他想什么”：看不见目标/要救谁/要保住什么。');
+      if (!hasNext) add('三问缺“接下来做什么”：没有下一步动作。');
+      for (const [wrong, right] of [['医学秘书', '医学秘籍'], ['截查', '检查'], ['帐本', '账本'], ['既使', '即使'], ['在次', '再次']]) {
+        if (text.includes(wrong) && wrong !== right) add(`疑似错字/术语：${wrong} → ${right}；错一个字意义会变。`);
+      }
+      if (/(规则|副本)/.test(kind) && !/(规则|守则|禁止|不得|必须|只能)/.test(text)) add('类型喊规则，正文没有一条可执行的守则/禁令；编辑会判“不是规则怪谈”。');
+      const score = Math.max(20, Math.min(96, Math.round(base.score * 0.55 + ht.score * 0.30 + 20 - flags.length * 3)));
+      const msg = [
+        `【编辑门】${title ? '《' + title + '》' : ''}${kind ? '｜' + kind : ''}｜参考分 ${score}/100（不是平台官方，不保证过稿）`,
+        '【五秒/三问/类型】',
+        ...(flags.length ? flags.map((f, i) => `${i + 1}. ${f}`) : ['没抓到明显项；仍要问：编辑五秒能不能看出谁/要什么/被什么拦？']),
+        '【毒舌】' + base.message.split('\n').slice(0, 6).join(' / '),
+        ...(base.ruleChecks?.length ? ['【规则怪谈专项五问】' + base.ruleChecks.join(' / ')] : []),
+        '【人工痕迹】' + ht.message.split('\n')[0] + '；' + (ht.flags[0] || '没抓到明显项'),
+        '【注意】编辑有口味/广告；多来源交叉，不拿一个编辑当法条；不用于洗稿/骗检测。',
+      ].join('\n');
+      log({ ev: 'editor_review', kind, title, score, flags });
+      return { message: msg, score };
+    },
+  };
+  ctx.tools.register(editorTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -171,6 +326,8 @@ export function apply(ctx, rawConfig = {}) {
         '3. 毒舌不是骂街：不侮辱人格，只戳作品软肋；',
         '4. 自评结果与“改了什么”一起写进 `14_学习大脑/toxic-editor-log.jsonl`（工具自动记）和当日日志/笔记；',
         '5. 用户说“太AI了/一坨/不行”时，先自己用 toxic_review 过一遍再回话——别等用户当你的编辑。',
+        '6. 写完正文/片段后，可调用 human_trace_check 看具体动作/刻度/句子变化/套话；它只是质量自检，不是 AI 检测器，不保证平台过检，不用于洗稿。',
+        '7. **编辑也要一起学习**：学生/先生每学一批新方法，编辑也读同一批方法卡并更新审稿标准；规则怪谈审稿用五问（规则代价/执行者、A/B烟雾弹、危机线→悬疑线、微惊悚不靠血浆、人物目标/弧线）；番茄/直播/国运/金手指等商业写法不硬套《回潮渡》；只读手头原文，未读/未核写清；不写正文、不删记忆。',
       ].join('\n'),
     });
   });
