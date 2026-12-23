@@ -215,6 +215,71 @@ export function dramaReview(rawText, kind, title) {
   return { score, checks, message: lines.join('\n') };
 }
 
+/**
+ * 悬念/开篇/延宕/结局收口检查（编辑12-24读课综合：悬念五条件、期望式/突发式、
+ * 张弛延宕、发现与突转、公平线索、结局落口、去水）。启发式，不是平台标准，不保证过稿。
+ */
+export function suspenseReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '设定/章纲');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  const hit = (re) => re.test(t);
+  push(
+    '人物命运潜伏危机、两种结局皆可能',
+    hit(/(危机|危险|风险|威胁|失去|死|失败|出事|代价|否则|必须|只剩|倒计时|被划|永忘|扣|罚|追讨)/) &&
+      hit(/(可能|或许|也许|要么|或者|两种|成功|失败|能不能|是否|不确定|除非|如果|还有一条)/),
+    '补：读者在乎的人正面临真实危机，且成败/生死两种结果都可能出现——不是注定主角赢，也不是必死清单。'
+  );
+  push(
+    '势均力敌、必须有结果的冲突',
+    hit(/(对手|反派|敌人|阻力|阻止|对抗|冲突|较量|争夺|障碍|逼迫|拦住|压力)/) &&
+      hit(/(不能退|必须|不得不|没有退路|只能|期限|最后|否则|赌|同归于尽|不得不做|非做不可)/),
+    '补：让阻力与主角的力量/意志真正对撞，并有一个必须面对、不能绕开的结果；一边倒的碾压/毫无威胁都不行。'
+  );
+  push(
+    '人物最在意、能引起读者担心/心疼',
+    hit(/(最在意|在意|想要|渴望|怕|恐惧|守护|保护|为了|底线|不舍|不能失去)/) &&
+      hit(/(在乎|在意|不愿|不能失去|不能忘|不想被忘|要保护|为了|底线|心疼|担心)/),
+    '补：写清人物最在意什么（某个人/记忆/原则/生存），让读者替他担心；不要只写规则有多可怕。'
+  );
+  push(
+    '信息差：期望式/突发式/共同探究',
+    hit(/(读者知|读者不知|人物知|角色不知|不知道|不知情|隐瞒|秘密|真相|线索|伏笔|版本|A版|B版|信息差|蒙在鼓里|怀疑)/),
+    '补：明确谁知道什么——读者知/角色不知（担心）、角色知/读者不知（好奇，须给可见疑点）、或两不知（共同探究）。A/B口径、老潮/许鹭/阿蓑知情要落到文本。'
+  );
+  push(
+    '发现/突转有前因：意料之外、情理之中',
+    hit(/(伏笔|线索|前文|证据|旧物|因为|之前|早先|曾经|原来|发现|突转|转折|意料之外|情理之中|反噬|代价)/) &&
+      !/(凭空|无理由|强行|恰好|正好|突然出现一个|梦一场|全是幻觉|一切都是梦|临时改设定|其实都是梦)/.test(t),
+    '补：转折/发现要有前文线索、旧物或规则依据（情理之中）；不能靠“恰好/突然/其实都是梦/临时新规则”。'
+  );
+  push(
+    '延宕/张弛：慢是为蓄势，不是水或抓泥鳅',
+    hit(/(延宕|张弛|蓄势|缓冲|停顿|慢下来|日常|铺垫|等待|犹豫|试探|缓和)/) &&
+      !/(原地打转|反复问|走不掉|来不了|抓泥鳅|(?:正在|故意|靠|用|在)灌水|(?:正在|故意|靠|用|在)凑字数|(?:正在|故意|靠|用|在)拖更)/.test(t),
+    '补：紧张后要有呼吸/缓冲，或副线/旧物暂时压住主线使其更紧；要“懂得收”——若只是该走的不走、该来的不来、原地打转，就是水。'
+  );
+  push(
+    '结局收口：揭规则也落人物选择/代价',
+    hit(/(结局|结尾|收口|落点|选择|代价|承担|失去|留下|最后|今后|以后|命运|回头|重新)/) &&
+      !/(草草收场|没想好|以后再说|外传再说|下回分解|烂尾)/.test(t),
+    '补：结尾除了揭规则/谜底，还要落许渡/许鹭/老潮/阿蓑等人的选择、代价、状态；开放/循环/得而复失都要有前因与主题必然，不是“不知主角去哪了”。'
+  );
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 88 - missing * 13));
+  const lines = [
+    `【悬念/开篇/延宕/结局检查】${title ? '《' + title + '》' : ''}（${kindName}）`,
+    `参考分：${score}/100（启发式，不是平台官方，不是文学定律，不保证过稿）`,
+    '【七问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】依据已核读课：悬念五条件/期望式与突发式（不确定）、张弛延宕（懂得收）、发现与突转（情理之中意料之外）、结局收口（人物落点）、去水反面清单；只当编辑提问，不是硬KPI；规则怪谈可用也可不用悬置/循环/死亡；不写正文、不改稿、不代填旧P1。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -547,6 +612,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(dramaTool);
 
+  const suspenseTool = {
+    name: 'suspense_check',
+    description: '悬念/开篇/延宕/结局收口检查（已核读课综合：悬念五条件、期望式/突发式、张弛延宕、发现与突转、公平线索、结局落口、去水）。用于设定/章纲/开篇/结局说明，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '设定/章纲/开篇/结局说明全文' },
+        kind: { type: 'string', description: '类型（可选，如设定/章纲/开篇/结局）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '设定/章纲');
+      const title = String(args?.title || '');
+      const r = suspenseReview(text, kind, title);
+      log({ ev: 'suspense_check', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(suspenseTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -565,6 +658,7 @@ export function apply(ctx, rawConfig = {}) {
         '9. **上瘾四钩子**：设定/章纲/开篇可调用 `hook_check`——触发=读者自己的欲望；行动=简单/低门槛；奖励=运气/不确定的收获感；投入=财富/沉没成本（M801–M807）。这是网文商业经验，不是文学定律；《回潮渡》不套系统/抽奖/城建种田；不写正文、不改稿。',
         '10. **情绪铺垫检查**：设定/章纲/开篇可调用 `emotion_check`——情绪四拍（满足→打击→怀疑→心痛）、紧张三法（放缓时间/密闭空间/信息差）、铺垫/期待、代入/认同、不套虐配角/打脸/糖虐（M835–M840/M896–M901）。不是硬KPI；不写正文、不改稿。',
         '11. **短剧/漫剧检查**：短剧/漫剧/剧本可调用 `drama_check`——第一集/前三集卖点、短台词冲突、少细表情多动作站位道具、集尾卡点、脑洞故事发动机（M961–M976）。短剧80集/每3集验证/轻喜剧打脸是商业经验，不是定律；《回潮渡》不套；不写正文、不改稿。',
+        '12. **悬念/开篇/延宕/结局检查**：设定/章纲/开篇/结局可调用 `suspense_check`——悬念五条件（危机/两种可能/势均力敌冲突/人物引爱憎/读者知趋势）、期望式 vs 突发式、张弛延宕（懂得收，不是水/抓泥鳅）、发现与突转（情理之中意料之外，公平线索）、结局收口（落人物选择/代价，不只是揭规则）。来自12-24读课（马原结局十三式、如何加强书的情节、剧情开展讲解、掺水十六法、侦探守则等）；是编辑提问，不是硬KPI/平台标准；规则怪谈可用也可不用悬置/循环/死亡；不写正文、不改稿、不代填旧P1。',
       ].join('\n'),
     });
   });
