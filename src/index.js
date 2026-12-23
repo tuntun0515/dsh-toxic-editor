@@ -158,6 +158,35 @@ export function hookReview(rawText, kind, title) {
   return { score, checks, message: lines.join('\n') };
 }
 
+/**
+ * 情绪铺垫检查（M835–M840/M896–M901）：情绪四拍、紧张三法、代入/认同。
+ * 启发式检查，不是平台标准；不保证过稿。
+ */
+export function emotionReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '结构');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  const hit = (re) => re.test(t);
+  push('情绪四拍：满足→打击→怀疑→心痛', hit(/(满足|释放|希望|转灯|翻牌)/) && hit(/(打击|压抑|失去|无票|血书|失败)/) && hit(/(怀疑|质疑|旧票|三日前|沉默|戒指)/) && hit(/(心痛|永忘|代价|随船|三夜|记住)/), '补一条情绪曲线：满足（转灯/翻牌）→打击（无票/血书）→怀疑（旧票/阿蓑/沉默）→心痛（永忘/她随船）。');
+  push('紧张三法：放缓时间/密闭空间/信息差', hit(/(放缓|停住|停两拍|数雨点|时间|慢)/) && hit(/(密闭|封闭|只出不进|锁死|渡口|售票亭|闸楼|失物处)/) && hit(/(信息差|版本|不能说|沉默|不解释|不告诉|不知道|血书)/), '补：①放缓时间（数雨点/手停钩）②密闭空间（渡口/闸楼/失物处）③信息差（版本/沉默/血书/阿蓑）。');
+  push('铺垫/期待：先例/伏笔', hit(/(铺垫|先例|伏笔|旧票|血书|票根|老周|戒指|红头绳|旧封条)/), '补：老周应声先例/老潮戒指/血书/票根缺角/旧封条；无铺垫的爽点不爽。');
+  push('代入/认同：普通主角+过失/选择', hit(/(普通|售票员|哥哥|怕忘|旧票债|过失|选择|承担)/) && !/(写成隐藏大佬|写成完美圣人|写成后宫|主角是无敌|主角是后宫)/.test(t), '主角要普通可代入、有底线也有过失；不要写成隐藏大佬/完美圣人/后宫。');
+  push('不套虐配角/打脸/糖虐', !/(写虐配角|写打脸|加虐配角|加打脸|写反派被打死|写后宫|写糖虐)/.test(t), '《回潮渡》不是虐配角/打脸/糖虐爽文；别为情绪硬加反派/后宫/打脸。');
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 88 - missing * 15));
+  const lines = [
+    `【情绪铺垫检查】${title ? '《' + title + '》' : ''}（${kindName}）`,
+    `参考分：${score}/100（启发式，不是平台官方，不保证过稿）`,
+    '【五问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】情绪四拍/紧张三法是例子，不是硬KPI；《回潮渡》不套虐配角/打脸/后宫；不写正文、不改稿。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -434,6 +463,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(hookTool);
 
+  const emotionTool = {
+    name: 'emotion_check',
+    description: '情绪铺垫检查（M835–M840/M896–M901）：情绪四拍（满足→打击→怀疑→心痛）、紧张三法（放缓时间/密闭空间/信息差）、铺垫/期待、代入/认同、不套虐配角/打脸/糖虐。用于设定/章纲/开篇，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '设定/章纲/开篇说明全文' },
+        kind: { type: 'string', description: '类型（可选，如设定/章纲/开篇）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '结构');
+      const title = String(args?.title || '');
+      const r = emotionReview(text, kind, title);
+      log({ ev: 'emotion_check', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(emotionTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -450,6 +507,7 @@ export function apply(ctx, rawConfig = {}) {
         '7. **编辑也要一起学习**：学生/先生每学一批新方法，编辑也读同一批方法卡并更新审稿标准；规则怪谈审稿用五问（规则代价/执行者、A/B烟雾弹、危机线→悬疑线、微惊悚不靠血浆、人物目标/弧线）；番茄/直播/国运/金手指等商业写法不硬套《回潮渡》；只读手头原文，未读/未核写清；不写正文、不删记忆。',
         '8. **结构审稿**：设定/章纲/大纲可调用 `structure_review`——主线是否明确、唯一、支线归主线；大钩子是否持续；换钩前是否有铺垫；**关口有进无出**（主角有足够理由前进、读者认可他必须进入下一段）；人物功能是否与主线匹配（M789–M800）。强/弱主线、换钩、单元剧是网文经验，不是文学定律；不写正文、不改稿。',
         '9. **上瘾四钩子**：设定/章纲/开篇可调用 `hook_check`——触发=读者自己的欲望；行动=简单/低门槛；奖励=运气/不确定的收获感；投入=财富/沉没成本（M801–M807）。这是网文商业经验，不是文学定律；《回潮渡》不套系统/抽奖/城建种田；不写正文、不改稿。',
+        '10. **情绪铺垫检查**：设定/章纲/开篇可调用 `emotion_check`——情绪四拍（满足→打击→怀疑→心痛）、紧张三法（放缓时间/密闭空间/信息差）、铺垫/期待、代入/认同、不套虐配角/打脸/糖虐（M835–M840/M896–M901）。不是硬KPI；不写正文、不改稿。',
       ].join('\n'),
     });
   });
