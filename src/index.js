@@ -131,6 +131,33 @@ export function structureReview(rawText, kind, title) {
   return { score, checks, message: lines.join('\n') };
 }
 
+/**
+ * 上瘾四钩子（M801–M807）：欲望/简单/运气/财富。
+ * 启发式检查，不是平台标准；不保证过稿。
+ */
+export function hookReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '结构');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  push('触发=读者自己的欲望', /(想要|渴望|需要|怕|执念|欲望|目标|救|保|复仇)/.test(t), '补：读者自己会想要的点（亲情/生存/被尊重/公平/记忆），不是硬塞“你认为对”的主题。');
+  push('行动=简单/低门槛', /(简单|轻松|日常|直接|不用|一眼|易懂|开头|第一屏)/.test(t), '补：入口要简单、可重复；开篇不要把设定/门槛堆得太高。');
+  push('奖励=运气/不确定的收获', /(意外|随机|不确定|惊喜|没想到|反常|高低|收获感|反转)/.test(t), '补：收获感要有，且出乎意料/有高有低；全可预见就乏味。');
+  push('投入=财富/沉没成本', /(收获|装备|排名|称号|领地|资源|财富|小弟|好处|代价|代价留)/.test(t), '补：让读者难舍的投入（装备/排名/称号/领地/关系/代价），不是只靠一次性爽点。');
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 90 - missing * 16));
+  const lines = [
+    `【上瘾四钩子】${title ? '《' + title + '》' : ''}（${kindName}）`,
+    `参考分：${score}/100（启发式，不是平台官方，不保证过稿）`,
+    '【四问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】这是商业网文“上瘾”模型（Hook 四要素的网文转写），不是文学定律；《回潮渡》不套系统/抽奖/城建种田；不写正文、不改稿。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -379,6 +406,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(structureTool);
 
+  const hookTool = {
+    name: 'hook_check',
+    description: '上瘾四钩子检查（M801–M807）：触发=读者自己的欲望、行动=简单/低门槛、奖励=运气/不确定的收获感、投入=财富/沉没成本。用于设定/章纲/开篇，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '设定/章纲/开篇说明全文' },
+        kind: { type: 'string', description: '类型（可选，如设定/章纲/开篇）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '结构');
+      const title = String(args?.title || '');
+      const r = hookReview(text, kind, title);
+      log({ ev: 'hook_check', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(hookTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -394,6 +449,7 @@ export function apply(ctx, rawConfig = {}) {
         '6. 写完正文/片段后，可调用 human_trace_check 看具体动作/刻度/句子变化/套话；它只是质量自检，不是 AI 检测器，不保证平台过检，不用于洗稿。',
         '7. **编辑也要一起学习**：学生/先生每学一批新方法，编辑也读同一批方法卡并更新审稿标准；规则怪谈审稿用五问（规则代价/执行者、A/B烟雾弹、危机线→悬疑线、微惊悚不靠血浆、人物目标/弧线）；番茄/直播/国运/金手指等商业写法不硬套《回潮渡》；只读手头原文，未读/未核写清；不写正文、不删记忆。',
         '8. **结构审稿**：设定/章纲/大纲可调用 `structure_review`——主线是否明确、唯一、支线归主线；大钩子是否持续；换钩前是否有铺垫；**关口有进无出**（主角有足够理由前进、读者认可他必须进入下一段）；人物功能是否与主线匹配（M789–M800）。强/弱主线、换钩、单元剧是网文经验，不是文学定律；不写正文、不改稿。',
+        '9. **上瘾四钩子**：设定/章纲/开篇可调用 `hook_check`——触发=读者自己的欲望；行动=简单/低门槛；奖励=运气/不确定的收获感；投入=财富/沉没成本（M801–M807）。这是网文商业经验，不是文学定律；《回潮渡》不套系统/抽奖/城建种田；不写正文、不改稿。',
       ].join('\n'),
     });
   });
