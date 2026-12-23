@@ -280,6 +280,76 @@ export function suspenseReview(rawText, kind, title) {
   return { score, checks, message: lines.join('\n') };
 }
 
+/**
+ * 大纲检查（12-24听/读课综合：潇湘编辑大纲四要素/分阶段/每章细纲/开篇冲突/伏笔台账；
+ * 短篇大纲=时地人事影响；人物关系/性格靠情节；不把旧女频硬律当通则）。启发式，不保证过稿。
+ */
+export function outlineReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '大纲');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  const hit = (re) => re.test(t);
+  push(
+    '四要素：背景架构/故事主线/人物设定/主要内容',
+    hit(/(背景|世界观|时代|地理|家族|势力|环境)/) &&
+      hit(/(主线|故事线|贯穿|主要剧情)/) &&
+      hit(/(人物|主角|配角|角色)/) &&
+      hit(/(主要内容|阶段|分卷|章节|细纲|分集|开头.*过程.*结局|开始.*过程.*结局)/),
+    '补四要素：背景架构（世界/时代/地点/家族或势力/规则）、故事主线、人物设定、主要内容（开始原因→过程→结果）。只要“旧物/规则名词”不算大纲。'
+  );
+  push(
+    '一句话主线/主角要做什么、最后怎样',
+    hit(/(主线|一句话|故事讲|目标|要做什么|复仇|成长|守护|逆袭|解决|寻找|真相|结局|最后)/) &&
+      hit(/(结局|最后|成功|失败|找到|失去|完成|真相|赢了|活下|离开|留下)/),
+    '补：用一句话说清“谁在什么处境下要做什么、最后怎样”（主线）；主线要能贯穿全文，不能只是第一段热闹/一堆设定。'
+  );
+  push(
+    '分阶段/分卷/分集：每段目标与转折',
+    hit(/(阶段|分卷|第[一二三四五六七八九十1234567890]+卷|第一卷|分集|每卷|单元|第一幕|第二幕)/),
+    '补：把主线分成阶段/卷/集，每段写清阶段目标、冲突、高潮、转段钩子；不要只有一句总主线，落不到每卷。'
+  );
+  push(
+    '每章/每节细纲：一两句话能写出事件/钩子',
+    hit(/(细纲|章节细纲|每章|每节|分集|第[一二三四五六七八九十1234567890]+[章节集话]|章纲)/),
+    '补：每章/每节一两句细纲（谁在哪做什么→后果/钩子），写出起伏与看点；只有设定集/人物表不是细纲。'
+  );
+  push(
+    '开篇切入点：具体冲突/异常/选择/对手戏',
+    hit(/(开篇|第一章|第一屏|切入点|楔子|开头|前300字|前几章)/) &&
+      hit(/(冲突|矛盾|异常|事件|悬念|交集|对手戏|压迫|危险|选择|问题|怪事|规则|威胁)/),
+    '补：开篇用具体事件/冲突/异常/选择切入，入题快；不要把背景、规则、前情一次性倒完。短篇/第一屏尤其要让核心人物与问题碰撞。'
+  );
+  push(
+    '伏笔/悬念台账：埋什么、何时解、解的顺序',
+    hit(/(伏笔|悬念|线索|回收|埋下|解开|台账|解一|埋一|先后)/),
+    '补：列伏笔/悬念台账（已埋→待收→已收）。不要同时埋七八个自己忘了收；解一个再设一个，或至少写明回收计划；公平线索必须有。'
+  );
+  push(
+    '核心人物/关系/目标：靠情节与选择见性格',
+    hit(/(人物关系|关系图|核心人物|主要人物|主角.*配角|人物设定|想要|怕|秘密|动机|性格)/) &&
+      hit(/(关系|目标|想要|怕|秘密|动机|性格|选择|行动|对话)/),
+    '补：先定核心人物及关系/目标，次要人物随情节加；性格靠事件、对话、别人反应与选择体现，不靠旁白贴标签。主角可有弧线，但变化要有前因。'
+  );
+  push(
+    '阶段高潮/结尾落点：不是只有一堆事件',
+    hit(/(高潮|小高潮|大高潮|结尾|结局|收口|卷末|阶段目标|阶段目的|钩子|转折)/),
+    '补：写出阶段高潮/结尾落点（人物选择、代价、状态）；大高潮之间别大段低潮/灌水；A/B揭晓等高潮后要接新的有力矛盾；结尾不是“草草收场”。'
+  );
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 88 - missing * 11));
+  const lines = [
+    `【大纲检查】${title ? '《' + title + '》' : ''}（${kindName}）`,
+    `参考分：${score}/100（启发式，不是平台官方，不是文学定律，不保证过稿）`,
+    '【八问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】依据已核读课/音频：大纲四要素、主线/阶段/细纲、开篇冲突切入点、伏笔台账、人物关系/性格、短篇大纲=时地人事影响；只当编辑提问，不是硬KPI；不套女频“前五章/前一万字/男主前3-5章必须出现/每三章小高潮”等旧平台硬条件；不写正文、不改稿、不代填旧P1。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -640,6 +710,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(suspenseTool);
 
+  const outlineTool = {
+    name: 'outline_check',
+    description: '大纲检查（已核读课综合：大纲四要素、故事主线/阶段分卷/每章细纲、开篇冲突切入点、伏笔悬念台账、核心人物关系/性格、高潮与结尾落点）。用于大纲/章纲/分集细纲，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '大纲/章纲/分集细纲/故事架构说明全文' },
+        kind: { type: 'string', description: '类型（可选，如大纲/章纲/分集细纲）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '大纲');
+      const title = String(args?.title || '');
+      const r = outlineReview(text, kind, title);
+      log({ ev: 'outline_check', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(outlineTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -659,6 +757,7 @@ export function apply(ctx, rawConfig = {}) {
         '10. **情绪铺垫检查**：设定/章纲/开篇可调用 `emotion_check`——情绪四拍（满足→打击→怀疑→心痛）、紧张三法（放缓时间/密闭空间/信息差）、铺垫/期待、代入/认同、不套虐配角/打脸/糖虐（M835–M840/M896–M901）。不是硬KPI；不写正文、不改稿。',
         '11. **短剧/漫剧检查**：短剧/漫剧/剧本可调用 `drama_check`——第一集/前三集卖点、短台词冲突、少细表情多动作站位道具、集尾卡点、脑洞故事发动机（M961–M976）。短剧80集/每3集验证/轻喜剧打脸是商业经验，不是定律；《回潮渡》不套；不写正文、不改稿。',
         '12. **悬念/开篇/延宕/结局检查**：设定/章纲/开篇/结局可调用 `suspense_check`——悬念五条件（危机/两种可能/势均力敌冲突/人物引爱憎/读者知趋势）、期望式 vs 突发式、张弛延宕（懂得收，不是水/抓泥鳅）、发现与突转（情理之中意料之外，公平线索）、结局收口（落人物选择/代价，不只是揭规则）。来自12-24读课（马原结局十三式、如何加强书的情节、剧情开展讲解、掺水十六法、侦探守则等）；是编辑提问，不是硬KPI/平台标准；规则怪谈可用也可不用悬置/循环/死亡；不写正文、不改稿、不代填旧P1。',
+        '13. **大纲检查**：大纲/章纲/分集细纲可调用 `outline_check`——八问：四要素（背景架构/故事主线/人物设定/主要内容）、一句话主线/主角要做什么最后怎样、阶段/分卷/分集目标与转折、每章一两句细纲事件/钩子、开篇具体冲突/异常/选择切入点、伏笔/悬念台账（埋→解→回收）、核心人物关系/目标靠情节与选择见性格、阶段高潮/结尾落点。来自12-24听的潇湘编辑《大纲写作技巧》《短篇写作技巧》《开篇写作技巧》音频与读课（纯音频无画面，主讲身份未核）；是编辑提问，不是硬KPI/平台标准；不套“前五章/前一万字/男主前3-5章必须出现/每三章小高潮”等女频旧条件；不写正文、不改稿、不代填旧P1。',
       ].join('\n'),
     });
   });

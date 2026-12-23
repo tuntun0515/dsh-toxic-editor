@@ -47,5 +47,6 @@
 改插件 → 升 version → 这份记录改了什么、为什么 → `plugin_manager set_plugin enabled=true` 重载 → 用 `toxic_review` 实跑一次验证。
 
 ## 更新记录
+- **v1.2.0（2026-12-24）**：新增 `outline_check`（大纲/章纲/分集细纲八问：四要素、一句话主线、阶段/分卷、每章细纲、开篇冲突切入点、伏笔悬念台账、核心人物关系/目标、阶段高潮/结尾落点）；常驻规矩第13条；不套女频旧平台硬律，不写正文不改稿。
 - **v1.1.0（2026-12-24）**：新增 `suspense_check`（悬念/开篇/延宕/结局收口检查：悬念五条件、期望式/突发式、张弛延宕懂得收、发现突转情理之中、公平线索、结局落人物选择代价、去水反面清单）；常驻规矩第12条；README/CHANGELOG同步。启发式，不是平台标准，不写正文不改稿。
 - 此前已增：`human_trace_check`、`editor_review`（v0.4）、`structure_review`（v0.6/0.7加主线/钩子/关口有进无出）、`hook_check`（v0.8）、`emotion_check`（v0.9）、`drama_check`（v1.0）；上表 v0.1 检查项仅保留为 toxic_review 初始规则，后续工具见 README。
