@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-toxic-editor",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Sharp-tongued self editor: a rule section plus a toxic_review tool that scores and roasts your own settings/outlines/copy, then demands concrete fixes.",
