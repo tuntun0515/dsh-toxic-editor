@@ -94,6 +94,41 @@ export function humanTrace(rawText) {
   return { score, chars, flags, message: lines.join('\n') };
 }
 
+/**
+ * 结构审稿（M789–M794）：主线强弱/唯一主线/支线归主线/大钩子持续/换钩铺垫/人物功能。
+ * 只是启发式检查，不是平台标准；不保证过稿。
+ */
+export function structureReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '结构');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  const hasMain = /(主线|目标|要救|要查|要夺|复仇|成长|保住|找回)/.test(t);
+  const hasBranch = /(支线|副线|单元|小故事|过渡)/.test(t);
+  const hasHook = /(钩子|悬念|期待|伏笔|危机|冲突|下一步|压力)/.test(t);
+  const hasPrep = /(铺垫|先例|前文|预埋|动机|旧账|线索)/.test(t);
+  const strong = /(升级|悬疑|强主线|二级结构)/.test(t);
+  const weak = /(无敌|日常|弱主线|单元剧|人设)/.test(t);
+  const charServes = /(配角|人物|人设|工具人)/.test(t) && /(剧情|主线|推动|服务|功能)/.test(t);
+  push('有明确主线/目标', hasMain, '补一句：主角要什么、被谁/什么挡住；没有主线的结构只是事件清单。');
+  push('主线唯一、支线归主线', hasBranch || strong || /\b(唯一|一条线|串起)/.test(t), '支线要么推动主线，要么删；强主线文只留一条主线、支线线性归主线。');
+  push('大钩子持续（或已说明钩子空档）', hasHook, '每一卷/每一段都要有钩子吊主角和读者；钩子解掉前要接上下一个。');
+  push('换钩前有铺垫', hasPrep, '换大钩子前先铺垫羁绊/动机/旧账；否则读者觉得突兀、追订会崩。');
+  push('人物功能与主线匹配', charServes || weak || strong, '强主线里配角服务剧情；弱主线里配角要讨喜、能撑单元；不能既无功能又无魅力。');
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 92 - missing * 13));
+  const lines = [
+    `【结构审稿】${title ? '《' + title + '》' : ''}（${kindName}）${strong ? '｜偏强主线' : weak ? '｜偏弱主线' : '｜未标明强弱'}`,
+    `参考分：${score}/100（启发式检查，不是平台官方，不保证过稿）`,
+    '【六问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】这是结构检查，不能替代原文判断；强/弱主线、换钩、单元剧是网文经验，不是文学定律；不写正文、不改稿。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -314,6 +349,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(editorTool);
 
+  const structureTool = {
+    name: 'structure_review',
+    description: '结构审稿（M789–M794 主线方法）：检查主线/目标是否明确、主线是否唯一且支线归主线、大钩子是否持续、换钩前是否有铺垫、人物功能是否与主线匹配。用于设定/章纲/大纲，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '设定/章纲/大纲/结构说明全文' },
+        kind: { type: 'string', description: '类型（可选，如设定/章纲/大纲/结构）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '结构');
+      const title = String(args?.title || '');
+      const r = structureReview(text, kind, title);
+      log({ ev: 'structure_review', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(structureTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -328,6 +391,7 @@ export function apply(ctx, rawConfig = {}) {
         '5. 用户说“太AI了/一坨/不行”时，先自己用 toxic_review 过一遍再回话——别等用户当你的编辑。',
         '6. 写完正文/片段后，可调用 human_trace_check 看具体动作/刻度/句子变化/套话；它只是质量自检，不是 AI 检测器，不保证平台过检，不用于洗稿。',
         '7. **编辑也要一起学习**：学生/先生每学一批新方法，编辑也读同一批方法卡并更新审稿标准；规则怪谈审稿用五问（规则代价/执行者、A/B烟雾弹、危机线→悬疑线、微惊悚不靠血浆、人物目标/弧线）；番茄/直播/国运/金手指等商业写法不硬套《回潮渡》；只读手头原文，未读/未核写清；不写正文、不删记忆。',
+        '8. **结构审稿**：设定/章纲/大纲可调用 `structure_review`——主线是否明确、唯一、支线归主线；大钩子是否持续；换钩前是否有铺垫；人物功能是否与主线匹配（M789–M794）。强/弱主线、换钩、单元剧是网文经验，不是文学定律；不写正文、不改稿。',
       ].join('\n'),
     });
   });
