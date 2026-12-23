@@ -187,6 +187,34 @@ export function emotionReview(rawText, kind, title) {
   return { score, checks, message: lines.join('\n') };
 }
 
+/**
+ * 短剧/漫剧检查（M961–M976）：第一集/前三集卖点、短台词冲突、动作站位道具、集尾卡点、脑洞故事发动机。
+ * 启发式，不是平台官方；不保证过稿；《回潮渡》不套80集/轻喜剧/打脸。
+ */
+export function dramaReview(rawText, kind, title) {
+  const t = String(rawText || '');
+  const kindName = String(kind || '短剧/漫剧');
+  const checks = [];
+  const push = (name, ok, fix) => checks.push({ name, ok, fix });
+  push('第一集快/前三集证明卖点', /(第一集|第1集|前三集|开场|困境|新设定|异常|目标|集尾钩子)/.test(t), '补：1集困境/新设定/第一次异常/看懂目标/集尾钩子；2集第一次用能力；3集公开质疑→反击→爽点。');
+  push('台词短直/带冲突', /(？|！|“|「|」|台词|冲突|你|我|他|她)/.test(t) && !/(大段世界观|长篇心理独白|文学化抒情|烧脑术语)/.test(t), '台词要短、直、有立场/冲突；少世界观大解释/长篇心理独白/文学化抒情/复杂术语。');
+  push('少细表情/多动作道具站位', /(△|动作|道具|站位|后退|拍|门|手机|账本|倒计时|字幕)/.test(t), '少写复杂表情/眼神；多写动作、站位、道具、镜头、门/手机/账本/倒计时/字幕。');
+  push('集尾卡点/下一集钩子', /(卡点|钩子|下一集|门口|证据|倒计时|反转|悬念|结尾)/.test(t), '集尾卡在观众想看下一秒的位置：门口/证据/倒计时/反差/喜剧/女频主动权；不要固定字数卡点。');
+  push('脑洞有故事发动机/长线目标', /(主线|目标|经营|成长|身份|复仇|翻身|守护|困境|长线)/.test(t), '脑洞要带故事发动机：明确困境/设定帮翻盘/稳定主线（经营/守护/翻身/身份跃迁），不是只有设定/搞笑/反转。');
+  const missing = checks.filter(c => !c.ok).length;
+  const score = Math.max(25, Math.min(95, 88 - missing * 14));
+  const lines = [
+    `【短剧/漫剧检查】${title ? '《' + title + '》' : ''}（${kindName}）`,
+    `参考分：${score}/100（启发式，不是平台官方，不保证过稿）`,
+    '【五问】',
+    ...checks.map((c, i) => `${i + 1}. ${c.ok ? '✓' : '✗'} ${c.name}`),
+    '【必须补】',
+    ...checks.filter(c => !c.ok).map((c, i) => `${i + 1}. ${c.fix}`),
+    '【边界】短剧/漫剧80集/每3集验证/字数服从卡点是商业短剧经验，不是所有题材定律；《回潮渡》不套80集/轻喜剧/打脸/降敏改名；不写正文、不改稿。',
+  ];
+  return { score, checks, message: lines.join('\n') };
+}
+
 export function apply(ctx, rawConfig = {}) {
   const cfg = { ...DEFAULTS, ...(rawConfig || {}) };
   const logFile = join(String(cfg.logDir || DEFAULTS.logDir), 'toxic-editor-log.jsonl');
@@ -491,6 +519,34 @@ export function apply(ctx, rawConfig = {}) {
   };
   ctx.tools.register(emotionTool);
 
+  const dramaTool = {
+    name: 'drama_check',
+    description: '短剧/漫剧检查（M961–M976）：第一集/前三集卖点、台词短直带冲突、少细表情多动作站位道具、集尾卡点、脑洞故事发动机/长线目标；用于短剧/漫剧/剧本设定，不用于正文代写，不是平台官方标准。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '短剧/漫剧/剧本设定或大纲全文' },
+        kind: { type: 'string', description: '类型（可选，如短剧/漫剧/剧本）' },
+        title: { type: 'string', description: '标题（可选）' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { message: { type: 'string' }, score: { type: 'number' } }, required: ['message', 'score'] },
+      render: (_args, value) => [{ type: 'text', text: value.message }],
+    },
+    async execute(args) {
+      const text = String(args?.text || '');
+      const kind = String(args?.kind || '短剧/漫剧');
+      const title = String(args?.title || '');
+      const r = dramaReview(text, kind, title);
+      log({ ev: 'drama_check', kind, title, score: r.score, missing: r.checks.filter(c => !c.ok).map(c => c.name) });
+      return { message: r.message, score: r.score };
+    },
+  };
+  ctx.tools.register(dramaTool);
+
   ctx.inject(['systemPrompt'], (pctx) => {
     pctx.systemPrompt.section({
       name: 'dsh-toxic-editor',
@@ -508,6 +564,7 @@ export function apply(ctx, rawConfig = {}) {
         '8. **结构审稿**：设定/章纲/大纲可调用 `structure_review`——主线是否明确、唯一、支线归主线；大钩子是否持续；换钩前是否有铺垫；**关口有进无出**（主角有足够理由前进、读者认可他必须进入下一段）；人物功能是否与主线匹配（M789–M800）。强/弱主线、换钩、单元剧是网文经验，不是文学定律；不写正文、不改稿。',
         '9. **上瘾四钩子**：设定/章纲/开篇可调用 `hook_check`——触发=读者自己的欲望；行动=简单/低门槛；奖励=运气/不确定的收获感；投入=财富/沉没成本（M801–M807）。这是网文商业经验，不是文学定律；《回潮渡》不套系统/抽奖/城建种田；不写正文、不改稿。',
         '10. **情绪铺垫检查**：设定/章纲/开篇可调用 `emotion_check`——情绪四拍（满足→打击→怀疑→心痛）、紧张三法（放缓时间/密闭空间/信息差）、铺垫/期待、代入/认同、不套虐配角/打脸/糖虐（M835–M840/M896–M901）。不是硬KPI；不写正文、不改稿。',
+        '11. **短剧/漫剧检查**：短剧/漫剧/剧本可调用 `drama_check`——第一集/前三集卖点、短台词冲突、少细表情多动作站位道具、集尾卡点、脑洞故事发动机（M961–M976）。短剧80集/每3集验证/轻喜剧打脸是商业经验，不是定律；《回潮渡》不套；不写正文、不改稿。',
       ].join('\n'),
     });
   });
