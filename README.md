@@ -1,6 +1,6 @@
 # @local/dsh-toxic-editor
 
-毒舌编辑（自评）——DSH Host 插件 v1.5。
+毒舌编辑（自评）——DSH Host 插件 v1.10。
 
 - **常驻规矩**：写完任何设定/副本/脑洞/文案/正文节选，先用 `toxic_review` 自剖一遍，再决定交不交。
 - **工具 `toxic_review`**（`text`, `kind`, `title`）：逐条挑刺 → 评分 → 判词 → 必须改的清单；每次自评写入 `<logDir>/toxic-editor-log.jsonl`。
